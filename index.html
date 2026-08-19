@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nuvem Compartilhada</title>
+    <style>
+        :root {
+            --primary: #4f46e5;
+            --primary-hover: #4338ca;
+            --bg: #f3f4f6;
+            --card: #ffffff;
+            --text: #1f2937;
+            --danger: #ef4444;
+            --border: #e5e7eb;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'Segoe UI', system-ui, sans-serif;
+        }
+
+        body {
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 2rem 1rem;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 800px;
+            background: var(--card);
+            border-radius: 1rem;
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.1);
+            padding: 2rem;
+        }
+
+        h1 {
+            text-align: center;
+            margin-bottom: 1.5rem;
+            font-size: 1.8rem;
+            color: var(--primary);
+        }
+
+        .upload-zone {
+            border: 2px dashed var(--border);
+            border-radius: 0.75rem;
+            padding: 2rem;
+            text-align: center;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: #fafafa;
+            margin-bottom: 1.5rem;
+        }
+
+        .upload-zone:hover,
+        .upload-zone.dragover {
+            border-color: var(--primary);
+            background: #eef2ff;
+        }
+
+        .upload-zone .icon {
+            font-size: 3rem;
+            display: block;
+            margin-bottom: 0.5rem;
+        }
+
+        .upload-zone p {
+            font-size: 1rem;
+            color: #6b7280;
+        }
+
+        .upload-zone button {
+            display: inline-block;
+            margin-top: 1rem;
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 0.7rem 1.5rem;
+            border-radius: 0.5rem;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        .upload-zone button:hover {
+            background: var(--primary-hover);
+        }
+
+        #fileInput {
+            display: none;
+        }
+
+        .file-list {
+            margin-top: 1rem;
+            overflow-x: auto;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        th, td {
+            padding: 0.75rem 0.5rem;
+            text-align: left;
+            border-bottom: 1px solid var(--border);
+        }
+
+        th {
+            font-weight: 600;
+            color: #4b5563;
+            font-size: 0.9rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        td {
+            font-size: 0.95rem;
+        }
+
+        .file-name {
+            max-width: 250px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .actions {
+            display: flex;
+            gap: 0.5rem;
+        }
+
+        .btn {
+            border: none;
+            padding: 0.4rem 0.8rem;
+            border-radius: 0.4rem;
+            cursor: pointer;
+            font-size: 0.85rem;
+            transition: opacity 0.2s;
+        }
+
+        .btn-download {
+            background: #10b981;
+            color: white;
+        }
+
+        .btn-download:hover {
+            opacity: 0.8;
+        }
+
+        .btn-delete {
+            background: var(--danger);
+            color: white;
+        }
+
+        .btn-delete:hover {
+            opacity: 0.8;
+        }
+
+        .empty-state {
+            text-align: center;
+            color: #9ca3af;
+            padding: 2rem;
+            font-style: italic;
+        }
+
+        .status {
+            text-align: center;
+            margin-top: 1rem;
+            font-size: 0.9rem;
+            color: var(--primary);
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>☁️ Nuvem Compartilhada</h1>
+
+        <div class="upload-zone" id="uploadZone">
+            <span class="icon">📁</span>
+            <p>Arraste e solte arquivos aqui ou</p>
+            <button id="browseBtn">Escolher Arquivos</button>
+            <input type="file" id="fileInput" multiple>
+        </div>
+
+        <div class="file-list" id="fileList">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Arquivo</th>
+                        <th>Tamanho</th>
+                        <th>Data</th>
+                        <th>Ações</th>
+                    </tr>
+                </thead>
+                <tbody id="fileTableBody">
+                    <tr class="empty-state">
+                        <td colspan="4">Carregando arquivos...</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <div class="status" id="statusMessage"></div>
+    </div>
+
+    <!-- Firebase SDKs (compat) -->
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-storage-compat.js"></script>
+
+    <script>
+        // ================= CONFIGURAÇÃO DO FIREBASE =================
+        // SUBSTITUA pelos dados do seu projeto Firebase
+        const firebaseConfig = {
+            apiKey: "SUA_API_KEY",
+            authDomain: "SEU_PROJETO.firebaseapp.com",
+            projectId: "SEU_PROJETO",
+            storageBucket: "SEU_PROJETO.appspot.com",
+            messagingSenderId: "SEU_SENDER_ID",
+            appId: "SEU_APP_ID"
+        };
+
+        // Inicializa Firebase
+        firebase.initializeApp(firebaseConfig);
+        const auth = firebase.auth();
+        const db = firebase.firestore();
+        const storage = firebase.storage();
+
+        // ================= AUTENTICAÇÃO ANÔNIMA =================
+        auth.signInAnonymously().catch(error => {
+            console.error('Erro na autenticação anônima:', error);
+            showStatus('Erro ao conectar ao servidor.');
+        });
+
+        // ================= VARIÁVEIS GLOBAIS =================
+        let currentUser = null;
+
+        auth.onAuthStateChanged(user => {
+            currentUser = user;
+            if (user) {
+                loadFiles();
+            }
+        });
+
+        // ================= FUNÇÕES AUXILIARES =================
+        function showStatus(message) {
+            const statusEl = document.getElementById('statusMessage');
+            statusEl.textContent = message;
+            setTimeout(() => {
+                statusEl.textContent = '';
+            }, 4000);
+        }
+
+        function formatSize(bytes) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const sizes = ['Bytes', 'KB', 'MB', 'GB', 'TB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+        }
+
+        function formatDate(timestamp) {
+            const date = timestamp.toDate();
+            return date.toLocaleDateString('pt-BR') + ' ' + date.toLocaleTimeString('pt-BR');
+        }
+
+        // ================= UPLOAD =================
+        async function uploadFile(file) {
+            if (!currentUser) {
+                showStatus('Aguarde a conexão...');
+                return;
+            }
+
+            try {
+                showStatus(`Enviando ${file.name}...`);
+
+                // Caminho único no Storage
+                const storageRef = storage.ref(`uploads/${Date.now()}_${file.name}`);
+
+                // Upload do arquivo
+                const snapshot = await storageRef.put(file);
+                const downloadURL = await snapshot.ref.getDownloadURL();
+
+                // Salva metadados no Firestore
+                await db.collection('files').add({
+                    name: file.name,
+                    type: file.type || 'application/octet-stream',
+                    size: file.size,
+                    date: firebase.firestore.FieldValue.serverTimestamp(),
+                    downloadURL: downloadURL,
+                    ownerId: currentUser.uid
+                });
+
+                showStatus(`${file.name} enviado com sucesso!`);
+            } catch (error) {
+                console.error('Erro no upload:', error);
+                showStatus('Erro ao enviar arquivo.');
+            }
+        }
+
+        async function handleFiles(files) {
+            for (const file of files) {
+                await uploadFile(file);
+            }
+        }
+
+        // ================= LISTAGEM EM TEMPO REAL =================
+        function loadFiles() {
+            db.collection('files')
+                .orderBy('date', 'desc')
+                .onSnapshot(snapshot => {
+                    const files = [];
+                    snapshot.forEach(doc => {
+                        files.push({ id: doc.id, ...doc.data() });
+                    });
+                    renderFileList(files);
+                }, error => {
+                    console.error('Erro ao carregar lista:', error);
+                    showStatus('Erro ao carregar arquivos.');
+                });
+        }
+
+        function renderFileList(files) {
+            const tbody = document.getElementById('fileTableBody');
+            if (!files.length) {
+                tbody.innerHTML = `<tr class="empty-state"><td colspan="4">Nenhum arquivo enviado ainda.</td></tr>`;
+                return;
+            }
+
+            tbody.innerHTML = files.map(file => `
+                <tr>
+                    <td class="file-name" title="${file.name}">${file.name}</td>
+                    <td>${formatSize(file.size)}</td>
+                    <td>${file.date ? formatDate(file.date) : '--'}</td>
+                    <td>
+                        <div class="actions">
+                            <button class="btn btn-download" data-id="${file.id}">Baixar</button>
+                            ${file.ownerId === currentUser?.uid ? 
+                                `<button class="btn btn-delete" data-id="${file.id}">Excluir</button>` 
+                                : ''}
+                        </div>
+                    </td>
+                </tr>
+            `).join('');
+
+            // Eventos
+            document.querySelectorAll('.btn-download').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.getAttribute('data-id');
+                    downloadFile(id);
+                });
+            });
+
+            document.querySelectorAll('.btn-delete').forEach(btn => {
+                btn.addEventListener('click', () => {
+                    const id = btn.getAttribute('data-id');
+                    deleteFile(id);
+                });
+            });
+        }
+
+        // ================= DOWNLOAD =================
+        async function downloadFile(id) {
+            try {
+                const doc = await db.collection('files').doc(id).get();
+                if (!doc.exists) return;
+                const data = doc.data();
+
+                const a = document.createElement('a');
+                a.href = data.downloadURL;
+                a.download = data.name;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+            } catch (error) {
+                console.error('Erro ao baixar:', error);
+                showStatus('Erro ao baixar arquivo.');
+            }
+        }
+
+        // ================= EXCLUIR =================
+        async function deleteFile(id) {
+            if (!currentUser) return;
+            if (!confirm('Tem certeza que deseja excluir este arquivo?')) return;
+
+            try {
+                const docRef = db.collection('files').doc(id);
+                const doc = await docRef.get();
+                if (!doc.exists) return;
+                const data = doc.data();
+
+                // Verifica se o usuário é o dono
+                if (data.ownerId !== currentUser.uid) {
+                    showStatus('Você não tem permissão para excluir este arquivo.');
+                    return;
+                }
+
+                // Deleta do Storage
+                const storageRef = storage.refFromURL(data.downloadURL);
+                await storageRef.delete();
+
+                // Deleta do Firestore
+                await docRef.delete();
+
+                showStatus('Arquivo excluído com sucesso!');
+            } catch (error) {
+                console.error('Erro ao excluir:', error);
+                showStatus('Erro ao excluir arquivo.');
+            }
+        }
+
+        // ================= EVENTOS =================
+        const uploadZone = document.getElementById('uploadZone');
+        const fileInput = document.getElementById('fileInput');
+        const browseBtn = document.getElementById('browseBtn');
+
+        browseBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            fileInput.click();
+        });
+
+        uploadZone.addEventListener('click', () => {
+            fileInput.click();
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) {
+                handleFiles(e.target.files);
+                fileInput.value = '';
+            }
+        });
+
+        // Drag and drop
+        uploadZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            uploadZone.classList.add('dragover');
+        });
+
+        uploadZone.addEventListener('dragleave', (e) => {
+            e.preventDefault();
+            uploadZone.classList.remove('dragover');
+        });
+
+        uploadZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            uploadZone.classList.remove('dragover');
+            const files = e.dataTransfer.files;
+            if (files.length) {
+                handleFiles(files);
+            }
+        });
+    </script>
+</body>
+</html>
